@@ -218,6 +218,30 @@ tr:hover td { background: #fcfaff; }
 }
 .num-pill.paid { background: var(--status-green-bg); color: var(--status-green-text); border: 1px solid var(--status-green-border); }
 .num-pill.unpaid { background: var(--status-orange-bg); color: var(--status-orange-text); border: 1px solid var(--status-orange-border); }
+.num-pill.num-pill-more { background: var(--primary-soft); color: var(--primary); border: 1px solid var(--border); }
+
+.compact-raffle-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.2rem;
+}
+.compact-raffle-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.link-inline-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.link-inline-btn:hover { text-decoration: underline; }
 
 /* Banner Rifa Activa */
 .active-raffle-banner {

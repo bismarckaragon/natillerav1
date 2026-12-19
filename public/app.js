@@ -555,33 +555,61 @@ function renderAll() {
       const rStats = getMemberRaffleStats(m.id);
       const lStats = getMemberLoanStats(m.id);
 
-      const raffleChips = state.raffles.map(r => {
+      const memberRaffles = state.raffles.map(r => {
         const myNums = Object.entries(r.picks || {})
           .filter(([_, data]) => data.memberId === m.id)
           .sort((a, b) => a[0].localeCompare(b[0]));
-
-        if (myNums.length === 0) return '';
         const paidCount = myNums.filter(([_, d]) => d.paid).length;
-        if (r.status === 'closed' && paidCount === myNums.length) return '';
+        const unpaidCount = myNums.length - paidCount;
+        return { raffle: r, myNums, paidCount, unpaidCount };
+      }).filter(x => x.myNums.length > 0);
 
-        const pills = myNums.map(([num, d]) =>
+      const activeEntry = memberRaffles.find(x => x.raffle.status === 'active');
+      const closedPendingEntries = memberRaffles.filter(x => x.raffle.status === 'closed' && x.unpaidCount > 0);
+      const closedPendingTickets = closedPendingEntries.reduce((s, x) => s + x.unpaidCount, 0);
+
+      let raffleSummaryHtml = '';
+      if (activeEntry) {
+        const maxInline = 4;
+        const visiblePills = activeEntry.myNums.slice(0, maxInline).map(([num, d]) =>
           `<span class="num-pill ${d.paid ? 'paid' : 'unpaid'}" title="${d.paid ? 'Pagada' : 'Pendiente'}">#${escapeHtml(num)}</span>`
         ).join('');
-
-        const statusLabel = r.status === 'active'
-          ? `<span class="badge badge-ok" style="font-size:0.68rem;">Activa</span>`
-          : `<span class="badge badge-closed" style="font-size:0.68rem;">Cerrada (Saldo pendiente)</span>`;
-
-        return `
-          <div class="raffle-chip">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem; gap:0.4rem;">
-              <span><strong>${escapeHtml(r.name)}</strong> (${formatMoney(r.price)}) ${statusLabel}</span>
-              <span>${paidCount}/${myNums.length} pagadas</span>
-            </div>
-            <div>${pills}</div>
+        const extraCount = activeEntry.myNums.length - maxInline;
+        const extraPill = extraCount > 0 ? `<span class="num-pill num-pill-more">+${extraCount}</span>` : '';
+        raffleSummaryHtml += `
+          <div class="compact-raffle-row">
+            <span class="badge badge-ok" style="font-size:0.68rem;">Activa</span>
+            <span class="compact-raffle-pills">${visiblePills}${extraPill}</span>
+            <small style="color:var(--muted);">${activeEntry.paidCount}/${activeEntry.myNums.length}</small>
           </div>
         `;
-      }).join('') || `<span style="color:var(--muted); font-size:0.82rem;">Sin boletas activas o pendientes</span>`;
+      }
+
+      if (closedPendingEntries.length > 0) {
+        raffleSummaryHtml += `
+          <div class="compact-raffle-row">
+            <span class="badge badge-pending" style="font-size:0.7rem;">
+              ${closedPendingEntries.length} rifa${closedPendingEntries.length === 1 ? '' : 's'} cerrada${closedPendingEntries.length === 1 ? '' : 's'} (${closedPendingTickets} pend.)
+            </span>
+          </div>
+        `;
+      }
+
+      if (!raffleSummaryHtml) {
+        raffleSummaryHtml = `<span style="color:var(--muted); font-size:0.82rem;">Sin boletas activas o pendientes</span>`;
+      }
+
+      if (memberRaffles.length > 0) {
+        raffleSummaryHtml += `
+          <div style="margin-top:0.3rem;">
+            <button type="button" class="link-inline-btn" onclick="openMemberTicketsModal('${escapeHtml(m.id)}')">
+              Ver detalle (${memberRaffles.length} rifa${memberRaffles.length === 1 ? '' : 's'}) →
+            </button>
+          </div>
+        `;
+      }
+
+      const raffleChips = raffleSummaryHtml;
 
       return `
         <tr>
@@ -674,6 +702,80 @@ function renderAll() {
   if (document.getElementById('raffleDetailModal')?.classList.contains('open')) {
     renderRaffleDetailModal();
   }
+  if (document.getElementById('memberTicketsModal')?.classList.contains('open')) {
+    renderMemberTicketsModal();
+  }
+}
+
+// --- DETALLE DE BOLETAS POR MIEMBRO ---
+function openMemberTicketsModal(memberId) {
+  const member = state.members.find(m => m.id === memberId);
+  if (!member) return;
+  document.getElementById('mtMemberId').value = member.id;
+  document.getElementById('mtFilter').value = 'pending_or_active';
+  renderMemberTicketsModal();
+  openModal('memberTicketsModal');
+}
+
+function renderMemberTicketsModal() {
+  const memberId = document.getElementById('mtMemberId').value;
+  const member = state.members.find(m => m.id === memberId);
+  if (!member) return;
+
+  const filter = document.getElementById('mtFilter').value;
+  const allEntries = state.raffles.slice().reverse().map(r => {
+    const myNums = Object.entries(r.picks || {})
+      .filter(([_, d]) => d.memberId === member.id)
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    const paidCount = myNums.filter(([_, d]) => d.paid).length;
+    const unpaidCount = myNums.length - paidCount;
+    return { raffle: r, myNums, paidCount, unpaidCount, pendingMoney: unpaidCount * r.price };
+  }).filter(x => x.myNums.length > 0);
+
+  const totalPending = allEntries.reduce((s, x) => s + x.pendingMoney, 0);
+  const totalTickets = allEntries.reduce((s, x) => s + x.myNums.length, 0);
+
+  document.getElementById('mtTitle').textContent = `Boletas de ${member.name}`;
+  const bar = document.getElementById('mtSummaryBar');
+  bar.className = totalPending > 0 ? 'alert-box alert-warn' : 'alert-box alert-ok';
+  bar.innerHTML = `
+    Participaciones: <strong>${allEntries.length} rifa${allEntries.length === 1 ? '' : 's'}</strong> (${totalTickets} boletas) &nbsp;|&nbsp;
+    Saldo pendiente total: <strong>${formatMoney(totalPending)}</strong>
+  `;
+
+  const visible = allEntries.filter(x => {
+    if (filter === 'pending_or_active') return x.raffle.status === 'active' || x.unpaidCount > 0;
+    return true;
+  });
+
+  document.getElementById('mtCountLabel').textContent = `Mostrando ${visible.length} de ${allEntries.length} rifa(s)`;
+
+  document.getElementById('mtListContainer').innerHTML = visible.length
+    ? visible.map(x => {
+      const pills = x.myNums.map(([num, d]) =>
+        `<span class="num-pill ${d.paid ? 'paid' : 'unpaid'}" title="${d.paid ? 'Pagada' : 'Pendiente'}">#${escapeHtml(num)}</span>`
+      ).join('');
+      const badge = x.raffle.status === 'active'
+        ? `<span class="badge badge-ok" style="font-size:0.68rem;">Activa</span>`
+        : `<span class="badge badge-closed" style="font-size:0.68rem;">Cerrada</span>`;
+      const payBtn = x.unpaidCount > 0
+        ? `<button class="btn btn-accent btn-sm" onclick="openActionModalForRaffle('${escapeHtml(member.id)}', '${escapeHtml(x.raffle.id)}')">Pagar (${formatMoney(x.pendingMoney)})</button>`
+        : `<span class="badge badge-ok">Al día</span>`;
+
+      return `
+        <div class="raffle-chip" style="margin-bottom:0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.35rem;">
+            <div>
+              <strong>${escapeHtml(x.raffle.name)}</strong> (${formatMoney(x.raffle.price)}) ${badge}
+              <small style="color:var(--muted); margin-left:0.3rem;">${x.paidCount}/${x.myNums.length} pagadas</small>
+            </div>
+            <div>${payBtn}</div>
+          </div>
+          <div>${pills}</div>
+        </div>
+      `;
+    }).join('')
+    : `<div class="empty-row">No hay rifas en este filtro.</div>`;
 }
 
 // --- DETALLE DE RIFA Y DEUDORES ---
