@@ -475,7 +475,12 @@ function renderAll() {
   const actionArea = document.getElementById('summaryRaffleActionArea');
   if (activeRaffle) {
     const actStat = raffleStats.find(x => x.id === activeRaffle.id);
-    actionArea.innerHTML = `<button class="btn btn-warn btn-sm" onclick="closeActiveRaffle('${escapeHtml(activeRaffle.id)}')">Cerrar / Terminar Rifa Activa</button>`;
+    actionArea.innerHTML = `
+      <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+        <button class="btn btn-outline btn-sm" onclick="openRaffleDetailModal('${escapeHtml(activeRaffle.id)}')">👥 Ver Detalle / Deudores</button>
+        <button class="btn btn-warn btn-sm" onclick="closeActiveRaffle('${escapeHtml(activeRaffle.id)}')">Cerrar / Terminar Rifa Activa</button>
+      </div>
+    `;
     document.getElementById('activeRaffleSummaryBody').innerHTML = `
       <tr>
         <td class="font-bold">${escapeHtml(actStat.name)}</td>
@@ -495,34 +500,55 @@ function renderAll() {
     `;
   }
 
-  // 3. Consolidado por Miembro Responsable (enumerado)
-  document.getElementById('summaryAlertsBody').innerHTML = state.members.length
-    ? state.members.map((m, idx) => {
-      const rStats = getMemberRaffleStats(m.id);
-      const lStats = getMemberLoanStats(m.id);
-      const totalDue = rStats.pendingMoney + lStats.activeBalance + lStats.monthlyInterest;
+  // 3. Consolidado por Miembro Responsable (enumerado + filtro de deudas)
+  const summaryDebtFilter = document.getElementById('filterSummaryDebt')?.value || 'all';
+  const summaryMembers = state.members
+    .map((m, idx) => ({ ...m, memberNumber: idx + 1, rStats: getMemberRaffleStats(m.id), lStats: getMemberLoanStats(m.id) }))
+    .filter(m => {
+      if (summaryDebtFilter === 'debt') return m.rStats.pendingMoney > 0 || m.lStats.activeBalance > 0;
+      if (summaryDebtFilter === 'raffle_debt') return m.rStats.pendingMoney > 0;
+      if (summaryDebtFilter === 'loan_debt') return m.lStats.activeBalance > 0;
+      return true;
+    });
+
+  document.getElementById('summaryAlertsBody').innerHTML = summaryMembers.length
+    ? summaryMembers.map(m => {
+      const totalDue = m.rStats.pendingMoney + m.lStats.activeBalance + m.lStats.monthlyInterest;
       return `
         <tr>
-          <td class="font-bold" style="color:var(--muted);">${idx + 1}</td>
+          <td class="font-bold" style="color:var(--muted);">${m.memberNumber}</td>
           <td class="font-bold">${escapeHtml(m.name)}</td>
-          <td class="text-right">${formatMoney(rStats.pendingMoney)}</td>
-          <td class="text-right">${formatMoney(lStats.activeBalance)} <small style="color:var(--muted)">(${lStats.count} act.)</small></td>
-          <td class="text-right">${formatMoney(lStats.monthlyInterest)}</td>
+          <td class="text-right" style="color:${m.rStats.pendingMoney > 0 ? 'var(--status-orange-text)' : 'inherit'}; font-weight:${m.rStats.pendingMoney > 0 ? '700' : '400'};">${formatMoney(m.rStats.pendingMoney)}</td>
+          <td class="text-right">${formatMoney(m.lStats.activeBalance)} <small style="color:var(--muted)">(${m.lStats.count} act.)</small></td>
+          <td class="text-right">${formatMoney(m.lStats.monthlyInterest)}</td>
           <td class="text-right font-bold">${formatMoney(totalDue)}</td>
         </tr>
       `;
     }).join('')
-    : `<tr><td colspan="6" class="empty-row">No hay miembros registrados aún. Agrégalos en la pestaña "Registro por Miembro".</td></tr>`;
+    : `<tr><td colspan="6" class="empty-row">${state.members.length ? 'No hay miembros que coincidan con este filtro.' : 'No hay miembros registrados aún. Agrégalos en la pestaña "Miembros".'}</td></tr>`;
 
-  // 4. Tabla Detallada de Miembros (enumerada conservando índice real)
+  // 4. Tabla Detallada de Miembros (enumerada conservando índice real + filtro de deudas)
+  const query = (document.getElementById('searchMember')?.value || '').toLowerCase();
+  const memberDebtFilter = document.getElementById('filterMemberDebt')?.value || 'all';
+  const indexedMembers = state.members
+    .map((m, idx) => ({ ...m, memberNumber: idx + 1, rStats: getMemberRaffleStats(m.id), lStats: getMemberLoanStats(m.id) }))
+    .filter(m => {
+      if (query && !m.name.toLowerCase().includes(query) && String(m.memberNumber) !== query.trim()) {
+        return false;
+      }
+      if (memberDebtFilter === 'any_debt') return m.rStats.pendingMoney > 0 || m.lStats.activeBalance > 0;
+      if (memberDebtFilter === 'raffle_debt') return m.rStats.pendingMoney > 0;
+      if (memberDebtFilter === 'loan_debt') return m.lStats.activeBalance > 0;
+      if (memberDebtFilter === 'clean') return m.rStats.pendingMoney === 0 && m.lStats.activeBalance === 0;
+      return true;
+    });
+
   const titleEl = document.getElementById('membersSectionTitle');
   if (titleEl) {
-    titleEl.textContent = `Registro Detallado por Miembro (${state.members.length})`;
+    titleEl.textContent = indexedMembers.length === state.members.length
+      ? `Registro Detallado por Miembro (${state.members.length})`
+      : `Registro Detallado por Miembro (${indexedMembers.length} de ${state.members.length})`;
   }
-  const query = (document.getElementById('searchMember')?.value || '').toLowerCase();
-  const indexedMembers = state.members
-    .map((m, idx) => ({ ...m, memberNumber: idx + 1 }))
-    .filter(m => m.name.toLowerCase().includes(query) || String(m.memberNumber) === query.trim());
 
   document.getElementById('membersTableBody').innerHTML = indexedMembers.length
     ? indexedMembers.map(m => {
@@ -609,6 +635,7 @@ function renderAll() {
           <td class="text-right font-bold" style="color:${r.pending > 0 ? 'var(--status-orange-text)' : 'var(--muted)'}">${formatMoney(r.pending)}</td>
           <td>
             <div style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+              <button class="btn btn-accent btn-sm" onclick="openRaffleDetailModal('${escapeHtml(r.id)}')">Ver Detalle</button>
               <button class="btn btn-outline btn-sm" onclick="openEditRaffleModal('${escapeHtml(r.id)}')">Editar</button>
               ${actionBtn}
             </div>
@@ -642,6 +669,140 @@ function renderAll() {
 
   syncBoardSelectors();
   renderBoard();
+
+  // Si el modal de detalle de rifa está abierto, actualizarlo en vivo
+  if (document.getElementById('raffleDetailModal')?.classList.contains('open')) {
+    renderRaffleDetailModal();
+  }
+}
+
+// --- DETALLE DE RIFA Y DEUDORES ---
+function openRaffleDetailModal(raffleId) {
+  const raffle = state.raffles.find(r => r.id === raffleId);
+  if (!raffle) return;
+  document.getElementById('rdRaffleId').value = raffle.id;
+  document.getElementById('rdFilter').value = 'debtors';
+  renderRaffleDetailModal();
+  openModal('raffleDetailModal');
+}
+
+function getRaffleParticipants(raffle) {
+  const byMember = new Map();
+  for (const [code, pick] of Object.entries(raffle.picks || {})) {
+    if (!byMember.has(pick.memberId)) {
+      byMember.set(pick.memberId, []);
+    }
+    byMember.get(pick.memberId).push({ code, paid: Boolean(pick.paid) });
+  }
+
+  const rows = [];
+  for (const [memberId, picks] of byMember.entries()) {
+    picks.sort((a, b) => a.code.localeCompare(b.code));
+    const member = state.members.find(m => m.id === memberId);
+    const paidCount = picks.filter(p => p.paid).length;
+    const unpaidCount = picks.length - paidCount;
+    rows.push({
+      memberId,
+      name: member ? member.name : 'Miembro eliminado',
+      phone: member ? (member.phone || '') : '',
+      picks,
+      totalCount: picks.length,
+      paidCount,
+      unpaidCount,
+      debtAmount: unpaidCount * raffle.price
+    });
+  }
+
+  // Ordenar: primero los que más deben, luego alfabéticamente
+  rows.sort((a, b) => (b.debtAmount - a.debtAmount) || a.name.localeCompare(b.name));
+  return rows;
+}
+
+function renderRaffleDetailModal() {
+  const raffleId = document.getElementById('rdRaffleId').value;
+  const raffle = state.raffles.find(r => r.id === raffleId);
+  if (!raffle) return;
+
+  const allRows = getRaffleParticipants(raffle);
+  const totalAssigned = allRows.reduce((s, r) => s + r.totalCount, 0);
+  const totalPaid = allRows.reduce((s, r) => s + r.paidCount, 0);
+  const totalUnpaid = totalAssigned - totalPaid;
+  const collected = totalPaid * raffle.price;
+  const pending = totalUnpaid * raffle.price;
+  const debtorsCount = allRows.filter(r => r.unpaidCount > 0).length;
+
+  document.getElementById('rdTitle').textContent = `Detalle: ${raffle.name} (${raffle.status === 'active' ? 'Activa' : 'Cerrada'})`;
+  const statsBar = document.getElementById('rdStatsBar');
+  statsBar.className = pending > 0 ? 'alert-box alert-warn' : 'alert-box alert-ok';
+  statsBar.innerHTML = `
+    Boleta: <strong>${formatMoney(raffle.price)}</strong> &nbsp;|&nbsp;
+    Escogidos: <strong>${totalAssigned}/100</strong> &nbsp;|&nbsp;
+    Recaudado: <strong>${formatMoney(collected)}</strong> &nbsp;|&nbsp;
+    Por cobrar: <strong>${formatMoney(pending)}</strong> (${debtorsCount} deudor${debtorsCount === 1 ? '' : 'es'})
+  `;
+
+  const filter = document.getElementById('rdFilter').value;
+  const filtered = allRows.filter(r => {
+    if (filter === 'debtors') return r.unpaidCount > 0;
+    if (filter === 'paid') return r.unpaidCount === 0;
+    return true;
+  });
+
+  document.getElementById('rdCountLabel').textContent = `Mostrando ${filtered.length} de ${allRows.length} participante(s)`;
+
+  document.getElementById('rdTableBody').innerHTML = filtered.length
+    ? filtered.map(r => {
+      const pills = r.picks.map(p =>
+        `<span class="num-pill ${p.paid ? 'paid' : 'unpaid'}" title="${p.paid ? 'Pagada' : 'Pendiente'}">#${escapeHtml(p.code)}</span>`
+      ).join('');
+      const payBtn = r.unpaidCount > 0
+        ? `<button class="btn btn-accent btn-sm" onclick="openActionModalForRaffle('${escapeHtml(r.memberId)}', '${escapeHtml(raffle.id)}')">Pagar</button>`
+        : `<span class="badge badge-ok">Al día</span>`;
+
+      return `
+        <tr>
+          <td>
+            <div class="font-bold">${escapeHtml(r.name)}</div>
+            ${r.phone ? `<small style="color:var(--muted)">${escapeHtml(r.phone)}</small>` : ''}
+          </td>
+          <td>${pills}</td>
+          <td class="text-right">${r.paidCount} / ${r.totalCount}</td>
+          <td class="text-right font-bold" style="color:${r.debtAmount > 0 ? 'var(--status-orange-text)' : 'var(--status-green-text)'}">
+            ${formatMoney(r.debtAmount)}
+          </td>
+          <td>${payBtn}</td>
+        </tr>
+      `;
+    }).join('')
+    : `<tr><td colspan="5" class="empty-row">${allRows.length ? 'No hay participantes en este filtro.' : 'Aún no hay boletas escogidas en esta rifa.'}</td></tr>`;
+}
+
+function openActionModalForRaffle(memberId, raffleId) {
+  openActionModal(memberId);
+  const rSelect = document.getElementById('actRaffleId');
+  if (rSelect && Array.from(rSelect.options).some(o => o.value === raffleId)) {
+    rSelect.value = raffleId;
+    updateActionHint();
+  }
+}
+
+function copyRaffleDebtors() {
+  const raffleId = document.getElementById('rdRaffleId').value;
+  const raffle = state.raffles.find(r => r.id === raffleId);
+  if (!raffle) return;
+  const debtors = getRaffleParticipants(raffle).filter(r => r.unpaidCount > 0);
+  if (!debtors.length) {
+    return showToast('¡No hay deudores en esta rifa!');
+  }
+  const lines = debtors.map((d, i) => {
+    const unpaidNums = d.picks.filter(p => !p.paid).map(p => '#' + p.code).join(', ');
+    return `${i + 1}. ${d.name}: ${formatMoney(d.debtAmount)} (${d.unpaidCount} bol.: ${unpaidNums})`;
+  });
+  const totalDebt = debtors.reduce((s, d) => s + d.debtAmount, 0);
+  const text = `Pendientes por pagar — ${raffle.name} (${formatMoney(raffle.price)} c/u):\n` +
+    lines.join('\n') +
+    `\nTotal por cobrar: ${formatMoney(totalDebt)}`;
+  copyText(text, 'Lista de deudores copiada al portapapeles.');
 }
 
 // --- CONTROL DE RIFA ÚNICA ACTIVA ---

@@ -103,6 +103,12 @@
     <div class="card">
       <div class="card-header">
         <h3>Consolidado de Responsabilidad por Miembro (Rifas + Préstamos a Cargo)</h3>
+        <select id="filterSummaryDebt" onchange="renderAll()" style="width:210px;">
+          <option value="all">Todos los miembros</option>
+          <option value="debt">Solo miembros con deuda</option>
+          <option value="raffle_debt">Solo con deuda en rifas</option>
+          <option value="loan_debt">Solo con préstamos activos</option>
+        </select>
       </div>
       <table>
         <thead>
@@ -125,8 +131,15 @@
     <div class="card">
       <div class="card-header">
         <h3 id="membersSectionTitle">Registro Detallado por Miembro</h3>
-        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
           <input type="text" id="searchMember" placeholder="Buscar miembro..." oninput="renderAll()">
+          <select id="filterMemberDebt" onchange="renderAll()" style="width:210px;">
+            <option value="all">Todos los miembros</option>
+            <option value="any_debt">Con deuda (Rifas o Préstamos)</option>
+            <option value="raffle_debt">Solo deuda de Boletas</option>
+            <option value="loan_debt">Solo Préstamos activos</option>
+            <option value="clean">Al día (Sin deudas)</option>
+          </select>
           <button class="btn btn-outline btn-sm" onclick="copyPublicLink('/registro', 'Registro de Miembro')">🔗 Link Registro</button>
           <button class="btn btn-primary" onclick="openCreateMemberModal()">+ Nuevo Miembro</button>
         </div>
@@ -715,6 +728,47 @@
         <button type="submit" class="btn btn-accent">Registrar Pago</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- MODAL: DETALLE DE RIFA Y DEUDORES -->
+<div class="modal-backdrop" id="raffleDetailModal">
+  <div class="modal" style="max-width:760px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+      <h3 id="rdTitle" style="margin-bottom:0;">Detalle de Rifa</h3>
+      <button type="button" class="btn btn-outline btn-sm" onclick="copyRaffleDebtors()">📋 Copiar lista de deudores</button>
+    </div>
+
+    <input type="hidden" id="rdRaffleId">
+    <div id="rdStatsBar" class="alert-box alert-ok" style="margin-bottom:0.85rem;"></div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+      <select id="rdFilter" onchange="renderRaffleDetailModal()" style="width:220px;">
+        <option value="debtors">Solo quienes deben boletas</option>
+        <option value="all">Todos los participantes</option>
+        <option value="paid">Solo al día (pagados)</option>
+      </select>
+      <small id="rdCountLabel" style="color:var(--muted); font-weight:600;"></small>
+    </div>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Miembro</th>
+            <th>Boletas</th>
+            <th class="text-right">Pagadas</th>
+            <th class="text-right">Debe ($)</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody id="rdTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" onclick="closeModal('raffleDetailModal')">Cerrar</button>
+    </div>
   </div>
 </div>
 
