@@ -236,6 +236,11 @@ app.post('/api/raffles/:id/close', requireAdmin, handle((req) => {
   return store.getFullState();
 }));
 
+app.post('/api/raffles/:id/pay-batch', requireAdmin, handle((req) => {
+  store.payBatchTickets(req.params.id, req.body || {});
+  return store.getFullState();
+}));
+
 app.delete('/api/raffles/:id', requireAdmin, handle((req) => {
   store.deleteRaffle(req.params.id);
   return store.getFullState();

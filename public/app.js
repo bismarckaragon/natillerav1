@@ -790,6 +790,149 @@ async function toggleTicketFromModal(raffleId, code) {
   }
 }
 
+// --- PAGO GRUPAL (UNA TRANSFERENCIA PARA VARIAS PERSONAS) ---
+let batchPayQuantities = new Map();
+
+function openBatchPayModal() {
+  const rafflesWithDebt = state.raffles.slice().reverse().filter(r =>
+    Object.values(r.picks || {}).some(p => !p.paid)
+  );
+  if (!rafflesWithDebt.length) {
+    return alert('No hay boletas pendientes de pago en ninguna rifa.');
+  }
+
+  batchPayQuantities.clear();
+  const rSel = document.getElementById('bpRaffleId');
+  rSel.innerHTML = rafflesWithDebt.map(r =>
+    `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)} (${formatMoney(r.price)} c/u)${r.status === 'closed' ? ' [Cerrada]' : ''}</option>`
+  ).join('');
+  document.getElementById('bpSearch').value = '';
+  document.getElementById('bpNote').value = '';
+  renderBatchPayList();
+  openModal('batchPayModal');
+}
+
+function renderBatchPayList() {
+  const raffleId = document.getElementById('bpRaffleId').value;
+  const raffle = state.raffles.find(r => r.id === raffleId);
+  const q = (document.getElementById('bpSearch')?.value || '').toLowerCase();
+  const tbody = document.getElementById('bpTableBody');
+
+  if (!raffle) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-row">Selecciona una rifa.</td></tr>`;
+    updateBatchPayTotals();
+    return;
+  }
+
+  const debtors = getRaffleParticipants(raffle).filter(d => d.unpaidCount > 0);
+  const filtered = debtors.filter(d => !q || d.name.toLowerCase().includes(q));
+
+  tbody.innerHTML = filtered.length
+    ? filtered.map(d => {
+      const qty = Math.min(d.unpaidCount, Math.max(0, batchPayQuantities.get(d.memberId) || 0));
+      const checked = qty > 0;
+      const unpaidNums = d.picks.filter(p => !p.paid).map(p => '#' + p.code).join(', ');
+      const sub = qty * raffle.price;
+
+      return `
+        <tr data-bp-member="${escapeHtml(d.memberId)}">
+          <td>
+            <input type="checkbox" class="bp-chk" ${checked ? 'checked' : ''} onchange="toggleBatchMember('${escapeHtml(d.memberId)}', ${d.unpaidCount}, this.checked)">
+          </td>
+          <td>
+            <div class="font-bold">${escapeHtml(d.name)}</div>
+            <small style="color:var(--muted);">${d.unpaidCount} pend.: ${escapeHtml(unpaidNums)}</small>
+          </td>
+          <td>
+            <div style="display:flex; align-items:center; gap:0.3rem;">
+              <input type="number" class="bp-qty" min="0" max="${d.unpaidCount}" step="1" value="${qty}"
+                oninput="setBatchMemberQty('${escapeHtml(d.memberId)}', ${d.unpaidCount}, this.value, this)"
+                style="width:68px; text-align:center;">
+              <span style="font-size:0.76rem; color:var(--muted);">/ ${d.unpaidCount}</span>
+            </div>
+          </td>
+          <td class="text-right font-bold bp-sub" style="color:${sub > 0 ? 'var(--status-green-text)' : 'var(--muted)'};">
+            ${formatMoney(sub)}
+          </td>
+        </tr>
+      `;
+    }).join('')
+    : `<tr><td colspan="4" class="empty-row">No hay deudores que coincidan con la búsqueda.</td></tr>`;
+
+  updateBatchPayTotals();
+}
+
+function toggleBatchMember(memberId, maxCount, isChecked) {
+  batchPayQuantities.set(memberId, isChecked ? maxCount : 0);
+  renderBatchPayList();
+}
+
+function setBatchMemberQty(memberId, maxCount, rawVal, inputEl) {
+  const num = Math.min(maxCount, Math.max(0, parseInt(rawVal, 10) || 0));
+  batchPayQuantities.set(memberId, num);
+  const row = inputEl?.closest('tr');
+  if (row) {
+    const chk = row.querySelector('.bp-chk');
+    if (chk) chk.checked = num > 0;
+    const raffle = state.raffles.find(r => r.id === document.getElementById('bpRaffleId').value);
+    const sub = num * (raffle ? raffle.price : 0);
+    const subEl = row.querySelector('.bp-sub');
+    if (subEl) {
+      subEl.textContent = formatMoney(sub);
+      subEl.style.color = sub > 0 ? 'var(--status-green-text)' : 'var(--muted)';
+    }
+  }
+  updateBatchPayTotals();
+}
+
+function updateBatchPayTotals() {
+  const raffleId = document.getElementById('bpRaffleId').value;
+  const raffle = state.raffles.find(r => r.id === raffleId);
+  const price = raffle ? raffle.price : 0;
+
+  let peopleCount = 0;
+  let ticketsCount = 0;
+  for (const qty of batchPayQuantities.values()) {
+    if (qty > 0) {
+      peopleCount++;
+      ticketsCount += qty;
+    }
+  }
+  const grandTotal = ticketsCount * price;
+
+  document.getElementById('bpSummaryCounts').textContent =
+    `${peopleCount} persona${peopleCount === 1 ? '' : 's'} · ${ticketsCount} boleta${ticketsCount === 1 ? '' : 's'}`;
+  document.getElementById('bpGrandTotal').textContent = formatMoney(grandTotal);
+
+  const btn = document.getElementById('bpSubmitBtn');
+  btn.disabled = ticketsCount === 0;
+  btn.textContent = `Confirmar Pago Grupal (${formatMoney(grandTotal)})`;
+}
+
+async function submitBatchPay(e) {
+  e.preventDefault();
+  const raffleId = document.getElementById('bpRaffleId').value;
+  const note = document.getElementById('bpNote').value.trim();
+  const items = [];
+  for (const [memberId, count] of batchPayQuantities.entries()) {
+    if (count > 0) items.push({ memberId, count });
+  }
+  if (!raffleId || !items.length) return;
+
+  try {
+    const data = await apiRequest(`/api/raffles/${encodeURIComponent(raffleId)}/pay-batch`, {
+      method: 'POST',
+      body: JSON.stringify({ items, note })
+    });
+    batchPayQuantities.clear();
+    closeModal('batchPayModal');
+    applyState(data);
+    showToast('Pago grupal registrado correctamente.');
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 // --- DETALLE DE RIFA Y DEUDORES ---
 function openRaffleDetailModal(raffleId) {
   const raffle = state.raffles.find(r => r.id === raffleId);

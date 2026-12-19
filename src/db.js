@@ -579,6 +579,67 @@ const setMemberPaidTickets = db.transaction((memberId, { raffleId, paidCount, no
   }
 });
 
+const payBatchTickets = db.transaction((raffleId, { items, note = '' }) => {
+  const raffle = db.prepare('SELECT * FROM raffles WHERE id = ?').get(raffleId);
+  if (!raffle) {
+    const err = new Error('Rifa no encontrada.');
+    err.status = 404;
+    throw err;
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    const err = new Error('Selecciona al menos una persona con boletas a pagar.');
+    err.status = 400;
+    throw err;
+  }
+
+  const markPaid = db.prepare('UPDATE raffle_picks SET paid = 1 WHERE raffle_id = ? AND number_code = ?');
+  const cleanNote = String(note || '').trim();
+  const today = todayCO();
+  let totalTicketsPaid = 0;
+
+  for (const item of items) {
+    const memberId = String(item?.memberId || '').trim();
+    const qty = parseInt(item?.count, 10) || 0;
+    if (!memberId || qty <= 0) continue;
+
+    const member = db.prepare('SELECT id, name FROM members WHERE id = ?').get(memberId);
+    if (!member) {
+      const err = new Error('Uno de los miembros seleccionados no existe.');
+      err.status = 400;
+      throw err;
+    }
+
+    const unpaid = db.prepare(`
+      SELECT number_code FROM raffle_picks
+      WHERE raffle_id = ? AND member_id = ? AND paid = 0
+      ORDER BY number_code ASC
+    `).all(raffleId, memberId);
+
+    if (unpaid.length === 0) continue;
+
+    const toPay = unpaid.slice(0, Math.min(unpaid.length, qty));
+    for (const row of toPay) {
+      markPaid.run(raffleId, row.number_code);
+    }
+    totalTicketsPaid += toPay.length;
+
+    const detail = `Pago grupal — Boletas: #${toPay.map(x => x.number_code).join(', #')}${cleanNote ? '. ' + cleanNote : ''}`;
+    addHistory(
+      today,
+      member.name,
+      `Pago Boletas (${raffle.name})`,
+      toPay.length * Number(raffle.price),
+      detail
+    );
+  }
+
+  if (totalTicketsPaid === 0) {
+    const err = new Error('No se encontraron boletas pendientes para registrar el pago.');
+    err.status = 400;
+    throw err;
+  }
+});
+
 const createLoan = db.transaction((payload) => {
   const sponsor = db.prepare('SELECT id, name FROM members WHERE id = ?').get(payload.sponsorMemberId);
   if (!sponsor) {
@@ -1103,6 +1164,7 @@ module.exports = {
   releasePick,
   payMemberTickets,
   setMemberPaidTickets,
+  payBatchTickets,
   createLoan,
   updateLoan,
   updateLoanRate,

@@ -140,6 +140,7 @@
             <option value="loan_debt">Solo Préstamos activos</option>
             <option value="clean">Al día (Sin deudas)</option>
           </select>
+          <button class="btn btn-accent btn-sm" onclick="openBatchPayModal()">💳 Pago Grupal</button>
           <button class="btn btn-outline btn-sm" onclick="copyPublicLink('/registro', 'Registro de Miembro')">🔗 Link Registro</button>
           <button class="btn btn-primary" onclick="openCreateMemberModal()">+ Nuevo Miembro</button>
         </div>
@@ -738,6 +739,58 @@
   </div>
 </div>
 
+<!-- MODAL: PAGO GRUPAL (UNA TRANSFERENCIA PARA VARIAS PERSONAS) -->
+<div class="modal-backdrop" id="batchPayModal">
+  <div class="modal" style="max-width:740px;">
+    <h3>💳 Pago Grupal de Boletas (Una Transferencia)</h3>
+    <p style="font-size:0.84rem; color:var(--muted); margin-bottom:0.85rem;">
+      Marca las personas o escribe cuántas boletas paga cada una en esta transferencia. El total se suma automáticamente para que coincida con el monto recibido.
+    </p>
+
+    <form onsubmit="submitBatchPay(event)">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Rifa *</label>
+          <select id="bpRaffleId" onchange="batchPayQuantities.clear(); renderBatchPayList()" required></select>
+        </div>
+        <div class="form-group">
+          <label>Buscar miembro</label>
+          <input type="text" id="bpSearch" placeholder="Filtrar por nombre..." oninput="renderBatchPayList()">
+        </div>
+      </div>
+
+      <div style="max-height:38vh; overflow-y:auto; border:1px solid var(--border); border-radius:10px; margin-bottom:0.85rem;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;"></th>
+              <th>Miembro y Boletas Pendientes</th>
+              <th style="width:130px;">Boletas a Pagar</th>
+              <th class="text-right" style="width:110px;">Subtotal</th>
+            </tr>
+          </thead>
+          <tbody id="bpTableBody"></tbody>
+        </table>
+      </div>
+
+      <div id="bpTotalBanner" class="alert-box alert-ok" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+        <span id="bpSummaryCounts">0 personas · 0 boletas</span>
+        <span style="font-size:1.05rem;">TOTAL: <strong id="bpGrandTotal">$0</strong></span>
+      </div>
+
+      <div class="form-group">
+        <label>Referencia / Observación de la transferencia (opcional)</label>
+        <input type="text" id="bpNote" placeholder="Ej. Transferencia Nequi / Bancolombia de María">
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" onclick="closeModal('batchPayModal')">Cancelar</button>
+        <button type="submit" class="btn btn-accent" id="bpSubmitBtn" disabled>Confirmar Pago Grupal ($0)</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- MODAL: DETALLE DE BOLETAS POR MIEMBRO -->
 <div class="modal-backdrop" id="memberTicketsModal">
   <div class="modal" style="max-width:680px;">
@@ -842,6 +895,10 @@
 <div id="fabBackdrop" class="fab-backdrop" onclick="closeFabMenu()"></div>
 <div class="fab-container" aria-label="Acciones rápidas">
   <div class="fab-menu" id="fabMenu">
+    <button type="button" class="fab-item" onclick="closeFabMenu(); openBatchPayModal();">
+      <span class="fab-item-label">Pago Grupal</span>
+      <span class="fab-item-icon fab-ico-accent">💳</span>
+    </button>
     <button type="button" class="fab-item" onclick="closeFabMenu(); openMovementModal();">
       <span class="fab-item-label">Ingreso / Salida</span>
       <span class="fab-item-icon fab-ico-warn">💸</span>
