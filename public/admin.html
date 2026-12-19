@@ -704,28 +704,35 @@
   </div>
 </div>
 
-<!-- MODAL: PAGO RÁPIDO DESDE MIEMBRO -->
+<!-- MODAL: PAGO / AJUSTE DE BOLETAS DESDE MIEMBRO -->
 <div class="modal-backdrop" id="actionModal">
   <div class="modal">
-    <h3 id="actionModalTitle">Registrar Pago de Boletas</h3>
+    <h3 id="actionModalTitle">Pagar o Ajustar Boletas</h3>
     <form onsubmit="executeMemberAction(event)">
       <input type="hidden" id="actMemberId">
       <div class="form-group">
-        <label>Rifa con Saldo Pendiente</label>
+        <label>Rifa del Miembro</label>
         <select id="actRaffleId" onchange="updateActionHint()"></select>
       </div>
       <div class="form-group">
-        <label>Cantidad de Boletas Pendientes a Pagar</label>
-        <input type="number" id="actAmount" min="1" step="1" required>
+        <label>Acción</label>
+        <select id="actMode" onchange="updateActionHint()">
+          <option value="pay">Registrar pago (sumar boletas pagadas)</option>
+          <option value="set">Corregir / Ajustar total de boletas pagadas (ej. bajar de 4 a 2)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label id="actAmountLabel">Cantidad de Boletas Pendientes a Pagar</label>
+        <input type="number" id="actAmount" min="0" step="1" required>
         <small id="actHint" style="color:var(--muted); display:block; margin-top:0.35rem;"></small>
       </div>
       <div class="form-group">
         <label>Nota / Observación (opcional)</label>
-        <input type="text" id="actNote" placeholder="Ej. Transferencia / Efectivo">
+        <input type="text" id="actNote" placeholder="Ej. Corrección de pago / Transferencia">
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn-outline" onclick="closeModal('actionModal')">Cancelar</button>
-        <button type="submit" class="btn btn-accent">Registrar Pago</button>
+        <button type="submit" class="btn btn-accent" id="actSubmitBtn">Registrar Pago</button>
       </div>
     </form>
   </div>

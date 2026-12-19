@@ -216,6 +216,11 @@ app.post('/api/members/:id/pay-tickets', requireAdmin, handle((req) => {
   return store.getFullState();
 }));
 
+app.put('/api/members/:id/paid-tickets', requireAdmin, handle((req) => {
+  store.setMemberPaidTickets(req.params.id, req.body || {});
+  return store.getFullState();
+}));
+
 app.post('/api/raffles', requireAdmin, handle((req) => {
   store.createRaffle(req.body || {});
   return store.getFullState();

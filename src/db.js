@@ -529,6 +529,56 @@ const payMemberTickets = db.transaction((memberId, { raffleId, count, note = '' 
   );
 });
 
+const setMemberPaidTickets = db.transaction((memberId, { raffleId, paidCount, note = '' }) => {
+  const member = db.prepare('SELECT id, name FROM members WHERE id = ?').get(memberId);
+  const raffle = db.prepare('SELECT * FROM raffles WHERE id = ?').get(raffleId);
+  const targetPaid = parseInt(paidCount, 10);
+
+  if (!member || !raffle || Number.isNaN(targetPaid) || targetPaid < 0) {
+    const err = new Error('Datos inválidos para ajustar las boletas pagadas.');
+    err.status = 400;
+    throw err;
+  }
+
+  const allPicks = db.prepare(`
+    SELECT number_code, paid FROM raffle_picks
+    WHERE raffle_id = ? AND member_id = ?
+    ORDER BY number_code ASC
+  `).all(raffleId, memberId);
+
+  if (allPicks.length === 0) {
+    const err = new Error('Este miembro no tiene boletas en esta rifa.');
+    err.status = 400;
+    throw err;
+  }
+
+  if (targetPaid > allPicks.length) {
+    const err = new Error(`Este miembro solo tiene ${allPicks.length} boleta(s) en esta rifa.`);
+    err.status = 400;
+    throw err;
+  }
+
+  const prevPaid = allPicks.filter(p => p.paid).length;
+  const updateStmt = db.prepare('UPDATE raffle_picks SET paid = ? WHERE raffle_id = ? AND number_code = ?');
+  allPicks.forEach((row, idx) => {
+    const shouldBePaid = idx < targetPaid ? 1 : 0;
+    if (Number(row.paid) !== shouldBePaid) {
+      updateStmt.run(shouldBePaid, raffleId, row.number_code);
+    }
+  });
+
+  const diff = targetPaid - prevPaid;
+  if (diff !== 0) {
+    addHistory(
+      todayCO(),
+      member.name,
+      `Ajuste Boletas Pagadas (${raffle.name})`,
+      diff * Number(raffle.price),
+      `De ${prevPaid} a ${targetPaid} boleta(s) pagada(s). ${String(note || '').trim()}`.trim()
+    );
+  }
+});
+
 const createLoan = db.transaction((payload) => {
   const sponsor = db.prepare('SELECT id, name FROM members WHERE id = ?').get(payload.sponsorMemberId);
   if (!sponsor) {
@@ -1052,6 +1102,7 @@ module.exports = {
   updatePick,
   releasePick,
   payMemberTickets,
+  setMemberPaidTickets,
   createLoan,
   updateLoan,
   updateLoanRate,

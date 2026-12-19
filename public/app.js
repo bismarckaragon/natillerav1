@@ -753,7 +753,7 @@ function renderMemberTicketsModal() {
   document.getElementById('mtListContainer').innerHTML = visible.length
     ? visible.map(x => {
       const pills = x.myNums.map(([num, d]) =>
-        `<span class="num-pill ${d.paid ? 'paid' : 'unpaid'}" title="${d.paid ? 'Pagada' : 'Pendiente'}">#${escapeHtml(num)}</span>`
+        `<span class="num-pill ${d.paid ? 'paid' : 'unpaid'}" style="cursor:pointer;" onclick="toggleTicketFromModal('${escapeHtml(x.raffle.id)}', '${escapeHtml(num)}')" title="Clic para cambiar a ${d.paid ? 'Pendiente' : 'Pagada'}">#${escapeHtml(num)}</span>`
       ).join('');
       const badge = x.raffle.status === 'active'
         ? `<span class="badge badge-ok" style="font-size:0.68rem;">Activa</span>`
@@ -776,6 +776,18 @@ function renderMemberTicketsModal() {
       `;
     }).join('')
     : `<div class="empty-row">No hay rifas en este filtro.</div>`;
+}
+
+async function toggleTicketFromModal(raffleId, code) {
+  try {
+    const data = await apiRequest(`/api/raffles/${encodeURIComponent(raffleId)}/picks/${encodeURIComponent(code)}`, {
+      method: 'PATCH'
+    });
+    applyState(data);
+    showToast(`Estado de boleta #${code} actualizado.`);
+  } catch (err) {
+    alert(err.message);
+  }
 }
 
 // --- DETALLE DE RIFA Y DEUDORES ---
@@ -1943,11 +1955,11 @@ function openActionModal(memberId) {
   const member = state.members.find(m => m.id === memberId);
   if (!member) return;
   document.getElementById('actMemberId').value = memberId;
-  document.getElementById('actionModalTitle').textContent = `Pagar Boletas: ${member.name}`;
+  document.getElementById('actionModalTitle').textContent = `Boletas: ${member.name}`;
 
-  const eligibleRaffles = state.raffles.filter(r => {
-    if (r.status === 'active') return true;
-    return Object.values(r.picks || {}).some(p => p.memberId === memberId && !p.paid);
+  const eligibleRaffles = state.raffles.slice().reverse().filter(r => {
+    const hasTickets = Object.values(r.picks || {}).some(p => p.memberId === memberId);
+    return hasTickets || r.status === 'active';
   });
 
   const rSelect = document.getElementById('actRaffleId');
@@ -1955,6 +1967,7 @@ function openActionModal(memberId) {
     ? eligibleRaffles.map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)} (${formatMoney(r.price)} c/u)${r.status === 'closed' ? ' [Cerrada]' : ''}</option>`).join('')
     : `<option value="">Sin rifas disponibles</option>`;
 
+  document.getElementById('actMode').value = 'pay';
   document.getElementById('actNote').value = '';
   updateActionHint();
   openModal('actionModal');
@@ -1964,35 +1977,64 @@ function updateActionHint() {
   const member = state.members.find(m => m.id === document.getElementById('actMemberId').value);
   const rId = document.getElementById('actRaffleId').value;
   const raffle = state.raffles.find(r => r.id === rId);
+  const mode = document.getElementById('actMode')?.value || 'pay';
   const hint = document.getElementById('actHint');
   const input = document.getElementById('actAmount');
+  const label = document.getElementById('actAmountLabel');
+  const submitBtn = document.getElementById('actSubmitBtn');
 
-  if (!raffle || !member) { hint.textContent = 'No hay rifas activas ni pendientes.'; return; }
-  const unpaidNums = Object.entries(raffle.picks || {})
-    .filter(([_, d]) => d.memberId === member.id && !d.paid)
-    .map(([num]) => num)
-    .sort();
+  if (!raffle || !member) { hint.textContent = 'No hay rifas activas ni participaciones.'; return; }
 
-  hint.textContent = unpaidNums.length
-    ? `Pendientes en "${raffle.name}": ${unpaidNums.length} boleta(s) (#${unpaidNums.join(', #')}) = ${formatMoney(unpaidNums.length * raffle.price)}`
-    : `No tiene boletas pendientes en "${raffle.name}".`;
-  input.value = unpaidNums.length || 1;
+  const allNums = Object.entries(raffle.picks || {})
+    .filter(([_, d]) => d.memberId === member.id)
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  const paidNums = allNums.filter(([_, d]) => d.paid).map(([n]) => n);
+  const unpaidNums = allNums.filter(([_, d]) => !d.paid).map(([n]) => n);
+
+  if (mode === 'set') {
+    label.textContent = `Total de boletas pagadas (de 0 a ${allNums.length}):`;
+    submitBtn.textContent = 'Guardar Ajuste';
+    input.min = '0';
+    input.max = String(allNums.length);
+    input.value = paidNums.length;
+    hint.textContent = `Actualmente tiene ${paidNums.length} de ${allNums.length} boleta(s) marcada(s) como pagada(s). Ingresa el número exacto real (ej. 2).`;
+  } else {
+    label.textContent = 'Cantidad de Boletas Pendientes a Pagar:';
+    submitBtn.textContent = 'Registrar Pago';
+    input.min = '1';
+    input.max = String(Math.max(1, unpaidNums.length));
+    hint.textContent = unpaidNums.length
+      ? `Pendientes en "${raffle.name}": ${unpaidNums.length} boleta(s) (#${unpaidNums.join(', #')}) = ${formatMoney(unpaidNums.length * raffle.price)}`
+      : `No tiene boletas pendientes en "${raffle.name}" (${paidNums.length}/${allNums.length} pagadas). Si te equivocaste, cambia Acción a "Corregir / Ajustar".`;
+    input.value = unpaidNums.length || 1;
+  }
 }
 
 async function executeMemberAction(e) {
   e.preventDefault();
   const memberId = document.getElementById('actMemberId').value;
   const raffleId = document.getElementById('actRaffleId').value;
-  const count = parseInt(document.getElementById('actAmount').value, 10) || 0;
+  const mode = document.getElementById('actMode')?.value || 'pay';
+  const count = parseInt(document.getElementById('actAmount').value, 10);
   const note = document.getElementById('actNote').value.trim();
 
-  if (!memberId || !raffleId || count <= 0) return;
+  if (!memberId || !raffleId || Number.isNaN(count)) return;
 
   try {
-    const data = await apiRequest(`/api/members/${encodeURIComponent(memberId)}/pay-tickets`, {
-      method: 'POST',
-      body: JSON.stringify({ raffleId, count, note })
-    });
+    let data;
+    if (mode === 'set') {
+      data = await apiRequest(`/api/members/${encodeURIComponent(memberId)}/paid-tickets`, {
+        method: 'PUT',
+        body: JSON.stringify({ raffleId, paidCount: count, note })
+      });
+      showToast('Cantidad de boletas pagadas corregida.');
+    } else {
+      if (count <= 0) return;
+      data = await apiRequest(`/api/members/${encodeURIComponent(memberId)}/pay-tickets`, {
+        method: 'POST',
+        body: JSON.stringify({ raffleId, count, note })
+      });
+    }
     closeModal('actionModal');
     applyState(data);
   } catch (err) {
